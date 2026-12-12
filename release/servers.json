@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 4,
   "servers": [
     {
       "name": "Pereval",
@@ -9,42 +9,6 @@
       "ai_bypass": true,
       "doh_only": false,
       "note": "pereval.top. Бесплатный сервер free.pereval.top с поддержкой DoH и обычного DNS по IPv4."
-    },
-    {
-      "name": "dns-ai",
-      "ipv4": ["194.87.196.13", "45.151.102.219"],
-      "ipv6": ["2a00:b700:5::3:62", "2a12:5940:d4ef::219"],
-      "doh": "https://dns.dns-ai.ru/dns-query",
-      "ai_bypass": true,
-      "doh_only": true,
-      "note": "dns-ai.ru. Публичный порт 53 отключён. Резервный DoH для браузера: cf.dns-ai.ru."
-    },
-    {
-      "name": "Zapret DNS",
-      "ipv4": ["172.67.164.60", "104.21.15.208"],
-      "ipv6": [],
-      "doh": "https://dns.zapret.moe/dns-query",
-      "ai_bypass": true,
-      "doh_only": true,
-      "note": "dns.zapret.moe. Только DoH через Cloudflare. IP-адреса могут меняться."
-    },
-    {
-      "name": "GeoHide EU",
-      "ipv4": ["37.221.93.141"],
-      "ipv6": [],
-      "doh": "https://eu.geohide.ru/dns-query",
-      "ai_bypass": true,
-      "doh_only": false,
-      "note": "geohide.ru. DNS и прокси в Европе. Доступность DoH зависит от узла и сети."
-    },
-    {
-      "name": "GeoHide RU",
-      "ipv4": ["37.230.192.51", "193.233.112.88"],
-      "ipv6": [],
-      "doh": "https://dns.geohide.ru/dns-query",
-      "ai_bypass": true,
-      "doh_only": false,
-      "note": "dns.geohide.ru. Основной пул GeoHide: DNS в России, прокси за границей."
     },
     {
       "name": "WLRus",
@@ -65,13 +29,40 @@
       "note": "magicdns.ru. Доступ к ИИ-сервисам и фильтрация рекламы. Обычный DNS на порту 53 отключён."
     },
     {
+      "name": "Dagami Luma",
+      "ipv4": ["91.218.247.249"],
+      "ipv6": [],
+      "doh": "https://luma.dagami.ru/dns-query",
+      "ai_bypass": true,
+      "doh_only": false,
+      "note": "dagami.ru. Резервный сервер Dagami с отдельным IP и шаблоном DoH."
+    },
+    {
+      "name": "Lunemi",
+      "ipv4": ["2.26.229.27"],
+      "ipv6": [],
+      "doh": "https://lunemi.ru/dns-query",
+      "ai_bypass": true,
+      "doh_only": true,
+      "note": "lunemi.ru. Отдельный сервис с собственным маршрутом. В этом профиле используется только DoH."
+    },
+    {
       "name": "Dagami DNS",
       "ipv4": ["48.102.213.179"],
       "ipv6": [],
       "doh": "https://dns.dagami.ru/dns-query",
       "ai_bypass": true,
       "doh_only": false,
-      "note": "dagami.ru. Основной сервер. У резервного узла doh.dagami.ru свой шаблон DoH."
+      "note": "dagami.ru. Основной сервер. Если он недоступен, попробуйте Dagami Luma."
+    },
+    {
+      "name": "Geodema DNS",
+      "ipv4": ["2.27.169.10", "2.27.169.11"],
+      "ipv6": [],
+      "doh": "https://dns.geodema.love/dns-query",
+      "ai_bypass": true,
+      "doh_only": false,
+      "note": "dns.geodema.love. Бесплатный тариф для ChatGPT, Claude и Xbox Live. Gemini, AI Studio и NotebookLM в него не входят."
     },
     {
       "name": "malw.link",
@@ -83,8 +74,44 @@
       "note": "info.dns.malw.link. Доступ к ограниченным сайтам и фильтрация рекламы. На сайте есть альтернативный DoH через Cloudflare."
     },
     {
+      "name": "dns-ai",
+      "ipv4": ["45.15.184.29", "46.29.165.153"],
+      "ipv6": ["2a12:5940:d4ef::2", "2a00:b700:3::1:96"],
+      "doh": "https://dns.dns-ai.ru/dns-query",
+      "ai_bypass": true,
+      "doh_only": true,
+      "note": "dns-ai.ru. Основной вход для России и Беларуси. Обычный DNS отключён. При недоступности попробуйте dns-ai CF."
+    },
+    {
+      "name": "dns-ai CF",
+      "ipv4": ["104.21.82.125", "172.67.157.232"],
+      "ipv6": [],
+      "doh": "https://cf.dns-ai.ru/dns-query",
+      "ai_bypass": true,
+      "doh_only": true,
+      "note": "dns-ai.ru. Резервный DoH. Cloudflare видит ваш IP и DNS-запросы. Адреса узлов могут меняться."
+    },
+    {
+      "name": "GeoHide EU",
+      "ipv4": ["37.221.93.141", "37.221.93.128", "5.175.161.3", "143.20.64.192"],
+      "ipv6": [],
+      "doh": "https://eu.geohide.ru/dns-query",
+      "ai_bypass": true,
+      "doh_only": false,
+      "note": "geohide.ru. Европейский пул. В некоторых сетях доступен только обычный DNS без шифрования."
+    },
+    {
+      "name": "Zapret DNS",
+      "ipv4": ["172.67.164.60", "104.21.15.208"],
+      "ipv6": [],
+      "doh": "https://dns.zapret.moe/dns-query",
+      "ai_bypass": true,
+      "doh_only": true,
+      "note": "dns.zapret.moe. Только DoH через Cloudflare. Постоянных IP нет, в Windows профиль может перестать работать при смене адресов."
+    },
+    {
       "name": "Comss DNS",
-      "ipv4": ["141.133.183.77", "141.133.184.24", "155.212.172.101"],
+      "ipv4": ["45.8.146.108", "91.107.124.176"],
       "ipv6": [],
       "doh": "https://dns.comss.one/dns-query",
       "ai_bypass": false,
@@ -144,6 +171,42 @@
       "ai_bypass": false,
       "doh_only": false,
       "note": "Публичный DNS Cloudflare 1.1.1.1 без фильтрации."
+    },
+    {
+      "name": "Control D",
+      "ipv4": ["76.76.2.0", "76.76.10.0"],
+      "ipv6": ["2606:1a40::", "2606:1a40:1::"],
+      "doh": "https://freedns.controld.com/p0",
+      "ai_bypass": false,
+      "doh_only": false,
+      "note": "controld.com. Публичный профиль без фильтрации."
+    },
+    {
+      "name": "CleanBrowsing Security",
+      "ipv4": ["185.228.168.9", "185.228.169.9"],
+      "ipv6": ["2a0d:2a00:1::2", "2a0d:2a00:2::2"],
+      "doh": "https://doh.cleanbrowsing.org/doh/security-filter/",
+      "ai_bypass": false,
+      "doh_only": false,
+      "note": "cleanbrowsing.org. Фильтр фишинга и вредоносных сайтов без семейных ограничений."
+    },
+    {
+      "name": "Cloudflare Security",
+      "ipv4": ["1.1.1.2", "1.0.0.2"],
+      "ipv6": ["2606:4700:4700::1112", "2606:4700:4700::1002"],
+      "doh": "https://security.cloudflare-dns.com/dns-query",
+      "ai_bypass": false,
+      "doh_only": false,
+      "note": "1.1.1.2. Фильтрация вредоносных доменов без семейного фильтра."
+    },
+    {
+      "name": "DNS4EU Protective",
+      "ipv4": ["86.54.11.1", "86.54.11.201"],
+      "ipv6": ["2a13:1001::86:54:11:1", "2a13:1001::86:54:11:201"],
+      "doh": "https://protective.joindns4.eu/dns-query",
+      "ai_bypass": false,
+      "doh_only": false,
+      "note": "joindns4.eu. Европейский резолвер с защитой от фишинга и вредоносных сайтов."
     }
   ]
 }
