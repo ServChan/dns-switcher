@@ -21,6 +21,9 @@ const LIST_URL: &str = "https://raw.githubusercontent.com/ServChan/dns-switcher/
 const MANIFEST_URL: &str = "https://github.com/ServChan/dns-switcher/releases/latest/download/latest.json";
 const PUBKEY: Option<&str> = option_env!("DNS_SWITCHER_UPDATER_PUBKEY");
 const TIMEOUT: Duration = Duration::from_secs(20);
+// Ограничиваем весь ответ вместе с заголовками до разбора и проверки подписи.
+const METADATA_LIMIT: u64 = 2 * 1024 * 1024;
+const INSTALLER_LIMIT: u64 = 64 * 1024 * 1024;
 /// Как часто проверять обновления сами по себе.
 pub const CHECK_EVERY_SECS: u64 = 24 * 3600;
 
@@ -53,8 +56,26 @@ pub fn release_text(version: &str, sha256: &str) -> String {
 }
 
 /// Версия вида 1.2.3: только цифры и точки, она попадает в имена и сравнения.
+fn version_parts(v: &str) -> Option<Vec<u32>> {
+    if v.is_empty() || v.len() > 20 {
+        return None;
+    }
+    let mut parts = Vec::new();
+    for part in v.split('.') {
+        if !part.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        parts.push(part.parse().ok()?);
+    }
+    // Версии 1.2 и 1.2.0 обозначают один и тот же выпуск.
+    while parts.last() == Some(&0) {
+        parts.pop();
+    }
+    Some(parts)
+}
+
 fn valid_version(v: &str) -> bool {
-    !v.is_empty() && v.len() <= 20 && v.split('.').all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()))
+    version_parts(v).is_some()
 }
 
 /// Когда что проверялось; хранится рядом с настройками.
@@ -74,7 +95,10 @@ fn state_path() -> PathBuf {
 
 impl UpdateState {
     pub fn load() -> Self {
-        std::fs::read_to_string(state_path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+        let mut state: Self = std::fs::read_to_string(state_path()).ok()
+            .and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        state.available = state.available.filter(|m| release_available(m, PUBKEY).unwrap_or(false));
+        state
     }
 
     pub fn save(&self) {
@@ -90,12 +114,16 @@ pub fn now_secs() -> u64 {
 
 /// a новее b: сравнение версий вида 1.2.3.
 pub fn newer(a: &str, b: &str) -> bool {
-    let parse = |v: &str| -> Vec<u32> { v.trim_start_matches('v').split('.').map(|p| p.parse().unwrap_or(0)).collect() };
-    parse(a) > parse(b)
+    let parse = |v: &str| version_parts(v.strip_prefix('v').unwrap_or(v));
+    parse(a).zip(parse(b)).is_some_and(|(a, b)| a > b)
 }
 
 fn verify(data: &[u8], signature_b64: &str) -> Result<(), String> {
-    let key = PUBKEY.ok_or("обновления ещё не настроены: нет ключа проверки подписи")?;
+    verify_with_key(PUBKEY, data, signature_b64)
+}
+
+fn verify_with_key(key: Option<&str>, data: &[u8], signature_b64: &str) -> Result<(), String> {
+    let key = key.ok_or("обновления еще не настроены: нет ключа проверки подписи")?;
     let key: [u8; 32] = B64
         .decode(key.trim())
         .ok()
@@ -111,14 +139,32 @@ fn verify(data: &[u8], signature_b64: &str) -> Result<(), String> {
         .map_err(|_| "подпись не совпала: файл мог быть подменён, обновление отменено".to_string())
 }
 
-/// Новая версия программы, если она есть.
-pub fn check_app() -> Result<Option<Manifest>, String> {
-    let body = http_get(MANIFEST_URL)?;
-    let m: Manifest = serde_json::from_slice(&body).map_err(|_| "описание выпуска не разобралось".to_string())?;
+/// Проверяем выпуск до уведомления, при чтении кеша и перед скачиванием.
+fn release_available(m: &Manifest, key: Option<&str>) -> Result<bool, String> {
     if !valid_version(&m.version) {
         return Err("в описании выпуска неверная версия".into());
     }
-    Ok(newer(&m.version, crate::install::VERSION).then_some(m))
+    if !newer(&m.version, crate::install::VERSION) {
+        return Ok(false);
+    }
+    let hash = m.sha256.trim();
+    if hash.len() != 64 || !hash.bytes().all(|c| c.is_ascii_hexdigit()) {
+        return Err("в описании выпуска неверный хеш".into());
+    }
+    verify_with_key(key, release_text(&m.version, hash).as_bytes(), &m.release_signature)
+        .map_err(|_| "подпись версии не совпала: обновление отменено".to_string())?;
+    // Адрес не входит в подпись. Принимаем только путь из scripts/release/publish.ps1.
+    if m.url != format!("https://github.com/{REPO}/releases/download/v{}/DnsSwitcher-Setup.exe", m.version) {
+        return Err("неверный адрес установщика в описании выпуска".into());
+    }
+    Ok(true)
+}
+
+/// Новая версия программы, если она есть.
+pub fn check_app() -> Result<Option<Manifest>, String> {
+    let body = http_get(MANIFEST_URL, METADATA_LIMIT)?;
+    let m: Manifest = serde_json::from_slice(&body).map_err(|_| "описание выпуска не разобралось".to_string())?;
+    Ok(release_available(&m, PUBKEY)?.then_some(m))
 }
 
 /// Скачивает установщик новой версии и проверяет хеш и подпись. Описание выпуска
@@ -129,12 +175,10 @@ pub fn download_app() -> Result<PathBuf, String> {
 }
 
 fn download_verified(m: &Manifest) -> Result<PathBuf, String> {
-    if !valid_version(&m.version) || !newer(&m.version, crate::install::VERSION) {
+    if !release_available(m, PUBKEY)? {
         return Err("это не новая версия".into());
     }
-    verify(release_text(&m.version, &m.sha256).as_bytes(), &m.release_signature)
-        .map_err(|_| "подпись версии не совпала: описание выпуска могли подменить, обновление отменено".to_string())?;
-    let data = http_get(&m.url)?;
+    let data = http_get(&m.url, INSTALLER_LIMIT)?;
     let hash: String = Sha256::digest(&data).iter().map(|b| format!("{b:02x}")).collect();
     if !hash.eq_ignore_ascii_case(m.sha256.trim()) {
         return Err("файл скачался не полностью или изменён: хеш не совпал".into());
@@ -167,8 +211,8 @@ pub fn run_update(installer: &PathBuf) -> Result<u32, String> {
 
 /// Подписанный список серверов с актуальными адресами.
 pub fn fetch_server_list() -> Result<ServerList, String> {
-    let body = http_get(LIST_URL)?;
-    let sig = http_get(&format!("{LIST_URL}.sig"))?;
+    let body = http_get(LIST_URL, METADATA_LIMIT)?;
+    let sig = http_get(&format!("{LIST_URL}.sig"), METADATA_LIMIT)?;
     verify(&body, &String::from_utf8_lossy(&sig))?;
     serde_json::from_slice(&body).map_err(|_| "список серверов не разобрался".to_string())
 }
@@ -176,18 +220,18 @@ pub fn fetch_server_list() -> Result<ServerList, String> {
 // ---------- HTTPS GET ----------
 
 /// GET по HTTPS (HTTP/1.1) с переходом по перенаправлениям GitHub.
-fn http_get(url: &str) -> Result<Vec<u8>, String> {
+fn http_get(url: &str, limit: u64) -> Result<Vec<u8>, String> {
     let mut url = url.to_string();
     for _ in 0..6 {
         // Соединение изредка портится по пути (испорченная TLS-запись) или рвётся,
         // пока DNS только что сменили: до трёх попыток с паузой.
-        let mut attempt = get_once(&url);
+        let mut attempt = get_once(&url, limit);
         for pause in [1, 3] {
             if attempt.is_ok() {
                 break;
             }
             std::thread::sleep(Duration::from_secs(pause));
-            attempt = get_once(&url);
+            attempt = get_once(&url, limit);
         }
         let (status, headers, body) = attempt?;
         match status {
@@ -209,7 +253,20 @@ fn header<'a>(headers: &'a str, name: &str) -> Option<&'a str> {
     })
 }
 
-fn get_once(url: &str) -> Result<(u16, String, Vec<u8>), String> {
+fn read_limited(reader: impl Read, limit: u64) -> Result<Vec<u8>, String> {
+    let mut raw = Vec::new();
+    match reader.take(limit + 1).read_to_end(&mut raw) {
+        Ok(_) => {}
+        Err(e) if e.kind() == ErrorKind::UnexpectedEof && !raw.is_empty() => {}
+        Err(e) => return Err(format!("загрузка прервалась: {}", doh::describe_io(&e))),
+    }
+    if raw.len() as u64 > limit {
+        return Err("слишком большой ответ сервера обновлений".into());
+    }
+    Ok(raw)
+}
+
+fn get_once(url: &str, limit: u64) -> Result<(u16, String, Vec<u8>), String> {
     let rest = url.strip_prefix("https://").ok_or("поддерживается только https")?;
     let (host, path) = match rest.find('/') {
         Some(i) => (&rest[..i], &rest[i..]),
@@ -231,12 +288,7 @@ fn get_once(url: &str) -> Result<(u16, String, Vec<u8>), String> {
         crate::install::VERSION
     );
     tls.write_all(request.as_bytes()).map_err(|e| doh::describe_io(&e))?;
-    let mut raw = Vec::new();
-    match tls.read_to_end(&mut raw) {
-        Ok(_) => {}
-        Err(e) if e.kind() == ErrorKind::UnexpectedEof && !raw.is_empty() => {}
-        Err(e) => return Err(format!("загрузка прервалась: {}", doh::describe_io(&e))),
-    }
+    let raw = read_limited(tls, limit)?;
     let split = raw.windows(4).position(|w| w == b"\r\n\r\n").ok_or("неполный ответ сервера")?;
     let head = String::from_utf8_lossy(&raw[..split]).to_string();
     let status = head.lines().next().and_then(|l| l.split_whitespace().nth(1)).and_then(|s| s.parse().ok()).unwrap_or(0);
@@ -256,11 +308,11 @@ mod tests {
         assert!(configured(), "ключ проверки не встроен");
         let list = fetch_server_list().expect("список серверов скачался и подпись совпала");
         println!("список версии {}: {} серверов", list.version, list.servers.len());
-        let body = http_get(MANIFEST_URL).expect("описание выпуска скачалось");
+        let body = http_get(MANIFEST_URL, METADATA_LIMIT).expect("описание выпуска скачалось");
         let m: Manifest = serde_json::from_slice(&body).expect("описание выпуска разобралось");
         println!("выпуск {} ({})", m.version, m.url);
         verify(release_text(&m.version, &m.sha256).as_bytes(), &m.release_signature).expect("подпись версии совпала");
-        let data = http_get(&m.url).expect("установщик скачался");
+        let data = http_get(&m.url, INSTALLER_LIMIT).expect("установщик скачался");
         verify(&data, &m.signature).expect("подпись установщика совпала");
         println!("установщик проверен: {} байт", data.len());
         let mut broken = m.clone();
@@ -282,19 +334,46 @@ mod tests {
         assert!(newer("v1.1.0", "1.0.2"));
         assert!(!newer("1.0.2", "1.0.2"));
         assert!(!newer("1.0.1", "1.0.2"));
+        assert!(!newer("1.0.2.0", "1.0.2"));
+        assert!(!newer("1.0.2", "1.0.2.0"));
+        assert!(!newer("1.1.0", "1.4294967296.0"));
+        assert!(!valid_version("1.4294967296.0"));
     }
 
     #[test]
-    fn verifies_signatures() {
+    fn only_announces_verified_releases() {
         use ed25519_dalek::{Signer, SigningKey};
         let key = SigningKey::from_bytes(&[7u8; 32]);
-        let data = b"servers";
-        let sig = B64.encode(key.sign(data).to_bytes());
         let public = B64.encode(key.verifying_key().to_bytes());
-        // Проверка подписи с явным ключом, как это делает verify().
-        let vk = VerifyingKey::from_bytes(&B64.decode(&public).unwrap().try_into().unwrap()).unwrap();
-        let s: [u8; 64] = B64.decode(&sig).unwrap().try_into().unwrap();
-        assert!(vk.verify(data, &Signature::from_bytes(&s)).is_ok());
-        assert!(vk.verify(b"other", &Signature::from_bytes(&s)).is_err());
+        let version = "999.1.0";
+        let hash = "ab".repeat(32);
+        let release = release_text(version, &hash);
+        let mut m = Manifest {
+            version: version.into(),
+            notes: String::new(),
+            pub_date: String::new(),
+            url: format!("https://github.com/{REPO}/releases/download/v{version}/DnsSwitcher-Setup.exe"),
+            sha256: hash.clone(),
+            signature: String::new(),
+            release_signature: B64.encode(key.sign(release.as_bytes()).to_bytes()),
+        };
+        let check = |m: &Manifest| release_available(m, Some(&public));
+        assert_eq!(check(&m), Ok(true));
+        assert!(release_available(&m, None).is_err());
+        m.sha256 = "cd".repeat(32);
+        assert!(check(&m).is_err());
+        m.sha256 = hash;
+        m.url.push_str(".old");
+        assert!(check(&m).is_err());
+        m.version = crate::install::VERSION.into();
+        assert_eq!(check(&m), Ok(false));
+    }
+
+    #[test]
+    fn response_limit_is_checked_before_parsing() {
+        assert_eq!(read_limited(&b"data"[..], 4).unwrap(), b"data");
+        let mut body = &b"too long"[..];
+        assert!(read_limited(&mut body, 4).is_err());
+        assert_eq!(body, b"ong");
     }
 }

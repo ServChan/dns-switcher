@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.5
+
+Русский: версия и хеш выпуска проверяются по подписи до уведомления и при чтении кеша. Добавлены проверка адреса установщика и ограничение размера ответа. Исправлено сравнение версий.
+
+English: the updater verifies the signed version and hash before notifying users and when reading cached data. Downloads now validate the installer URL and limit response sizes. Fixed version comparisons.
+
 ## 1.0.4
 
 Русский: спокойное оформление без крупных заголовков и сплошных заливок; проверенный список серверов: новые адреса MagicDNS, GeoHide EU и Comss, добавлены Pereval, Dagami DNS, Zapret DNS, malw.link, WLRus, GeoHide RU, Quad9, Яндекс DNS и OpenDNS, убраны закрытые Xbox-DNS и GeoHide US; новый список применяется сам при первом запуске; если у сервера отказал зашифрованный DNS, а обычный работает, программа пишет «только без шифрования»; серверы проверяются по три одновременно.

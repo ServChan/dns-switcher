@@ -1013,9 +1013,10 @@ mod tests {
     #[test]
     fn candidates_keep_list_order_and_split_regular() {
         let cfg = Config::default();
-        let comss = cfg.find("Comss DNS").unwrap();
-        let (same, fallback) = candidates(&cfg, comss);
-        let ai: Vec<String> = cfg.servers.iter().filter(|s| s.ai_bypass && s.name != "Comss DNS").map(|s| s.name.clone()).collect();
+        // Group membership can change in a signed catalog update.
+        let selected = cfg.servers.iter().find(|server| server.ai_bypass).expect("catalog has an AI group");
+        let (same, fallback) = candidates(&cfg, selected);
+        let ai: Vec<String> = cfg.servers.iter().filter(|s| s.ai_bypass && s.name != selected.name).map(|s| s.name.clone()).collect();
         assert_eq!(names(same), ai);
         let regular: Vec<String> = cfg.servers.iter().filter(|s| !s.ai_bypass).map(|s| s.name.clone()).collect();
         assert_eq!(names(fallback), regular);
